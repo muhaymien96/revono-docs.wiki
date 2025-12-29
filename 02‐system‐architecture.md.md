@@ -10,23 +10,43 @@
 
 ```mermaid
 flowchart LR
-    UI[Interface Layer] --> REVA[Reva Reasoning Layer]
-    REVA --> PROP[Proposal & Confirmation]
-    PROP --> ORCH[Execution Orchestrator]
-    ORCH --> SERVICES[Execution Services]
-    SERVICES --> DB[(Database)]
-    ORCH --> AUDIT[(Audit Log)]
-    
-    QUEUE[Notification Queue] --> WORKER[Delivery Worker]
-    SERVICES --> QUEUE
-    WORKER --> EXTERNAL[Email/Push/SMS]
+    %% ===== CORE SYSTEM =====
+    UI[🧑 Interface Layer]:::ui
+    REVA[🧠 Reva Reasoning Layer]:::orchestrator
+    PROP[📄 Proposal & Confirmation]:::intent
+    ORCH[🧠 Execution Orchestrator]:::orchestrator
+    SERVICES[⚙️ Execution Services]:::service
+    DB[(🗄️ Database)]:::db
+    AUDIT[(🧾 Audit Log)]:::audit
 
-    style REVA fill:#e3f2fd
-    style ORCH fill:#e3f2fd
-    style DB fill:#e8f5e9
-    style AUDIT fill:#e8f5e9
-    style QUEUE fill:#fff3cd
-    style WORKER fill:#fff3cd
+    UI --> REVA
+    REVA --> PROP
+    PROP --> ORCH
+    ORCH --> SERVICES
+    SERVICES --> DB
+    ORCH --> AUDIT
+
+    %% ===== SIDE EFFECTS =====
+    QUEUE[(📨 Notification Queue)]:::db
+    WORKER[⚙️ Delivery Worker]:::orchestrator
+    EXTERNAL[🌐 Email / Push / SMS]:::service
+
+    SERVICES --> QUEUE
+    QUEUE --> WORKER
+    WORKER --> EXTERNAL
+
+    %% ===== REVONO STYLE SYSTEM =====
+    classDef ui fill:#1e293b,color:#ffffff,stroke:#38bdf8,stroke-width:2px
+    classDef intent fill:#312e81,color:#ffffff,stroke:#818cf8,stroke-width:2px
+    classDef orchestrator fill:#0f172a,color:#ffffff,stroke:#22d3ee,stroke-width:2px
+    classDef execute fill:#020617,color:#ffffff,stroke:#22c55e,stroke-width:2px
+    classDef service fill:#052e16,color:#ecfeff,stroke:#4ade80,stroke-width:2px
+    classDef db fill:#022c22,color:#d1fae5,stroke:#34d399,stroke-width:2px
+    classDef audit fill:#3b0764,color:#f5d0fe,stroke:#c084fc,stroke-width:2px
+    classDef success fill:#14532d,color:#dcfce7,stroke:#22c55e,stroke-width:2px
+    classDef error fill:#450a0a,color:#fee2e2,stroke:#ef4444,stroke-width:2px
+    classDef neutral fill:#1f2937,color:#e
+
 ```
 
 ---
