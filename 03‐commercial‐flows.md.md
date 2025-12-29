@@ -74,6 +74,51 @@ flowchart TB
 
 ---
 
+**Diagram:** Payment Flows
+
+```mermaid
+flowchart TB
+    U[🧑 User / UI]:::ui
+    API[📄 create-sale-with-payment-link]:::orchestrator
+
+    U --> API
+
+    API --> AUTH[🔐 Validate Request]:::orchestrator
+    AUTH -->|❌ Invalid| ERR[⛔ Reject Request]:::error
+    AUTH -->|✅ Valid| ORDER[📦 Create Order + Items]:::service
+
+    ORDER --> FIFO[📊 FIFO Batch Allocation]:::execute
+    FIFO --> DB1[(orders, order_items)]:::db
+
+    DB1 --> MODE{💰 Cash Sale?}:::neutral
+
+    MODE -->|Yes| CASH[💵 Create Completed Payment]:::service
+    CASH --> FIN[📒 Financial Transaction]:::service
+    FIN --> SUCCESS[✅ Sale Completed]:::success
+
+    MODE -->|No| CHECKOUT[🔗 Create Checkout Session]:::service
+    CHECKOUT --> LINK[🌐 Payment URL Generated]:::neutral
+    LINK --> QUEUE[📨 Enqueue Notification]:::service
+    QUEUE --> DB2[(notification_queue)]:::db
+    DB2 --> SUCCESS
+
+    %% Styles
+    classDef ui fill:#1e293b,color:#ffffff,stroke:#38bdf8,stroke-width:2px
+    classDef intent fill:#312e81,color:#ffffff,stroke:#818cf8,stroke-width:2px
+    classDef orchestrator fill:#0f172a,color:#ffffff,stroke:#22d3ee,stroke-width:2px
+    classDef execute fill:#020617,color:#ffffff,stroke:#22c55e,stroke-width:2px
+    classDef service fill:#052e16,color:#ecfeff,stroke:#4ade80,stroke-width:2px
+    classDef db fill:#022c22,color:#d1fae5,stroke:#34d399,stroke-width:2px
+    classDef audit fill:#3b0764,color:#f5d0fe,stroke:#c084fc,stroke-width:2px
+    classDef success fill:#14532d,color:#dcfce7,stroke:#22c55e,stroke-width:2px
+    classDef error fill:#450a0a,color:#fee2e2,stroke:#ef4444,stroke-width:2px
+    classDef neutral fill:#1f2937,color:#e5e7eb,stroke:#9ca3af,stroke-width:2px
+
+
+```
+
+---
+
 ## What is an ExecutionIntent?
 
 **Definition:** A validated, immutable structure representing user-approved action.
