@@ -12,51 +12,61 @@
 
 ```mermaid
 flowchart TB
-    %% Entry
-    U[User / UI Approval] --> EI[ExecutionIntent Created]
+    %% ===== ENTRY =====
+    U[🧑 User / UI Approval]:::ui
+    EI[📄 ExecutionIntent Created]:::intent
 
-    %% Orchestration
-    EI --> ORCH[Execution Orchestrator]
-    ORCH --> VAL[Validate Intent]
-    VAL -->|Invalid| FAIL[Reject + Audit Failure]
-    VAL -->|Valid| IDEMP[Idempotency Check]
+    U --> EI
 
-    IDEMP -->|Already Done| DONE1[Return Existing Result]
-    IDEMP -->|New| IMPACT[Calculate Impact]
+    %% ===== ORCHESTRATION =====
+    ORCH[🧠 Execution Orchestrator]:::orchestrator
+    VAL[🔍 Validate Intent]:::orchestrator
 
-    %% Execution
-    IMPACT --> EXEC[Execute Atomic Steps]
+    EI --> ORCH --> VAL
 
-    EXEC -->|create_order| OS[Order Service]
-    EXEC -->|issue_invoice| IS[Invoice Service]
-    EXEC -->|adjust_inventory| INV[Inventory Service]
-    EXEC -->|send_notification| NS[Notification Service]
+    %% ===== VALIDATION BRANCH =====
+    VAL -->|❌ Invalid| FAIL[⛔ Reject & Audit Failure]:::error
+    VAL -->|✅ Valid| IDEMP[♻️ Idempotency Check]:::orchestrator
 
-    %% Persistence
-    OS --> DB1[(orders, order_items)]
-    IS --> DB2[(invoices, invoice_items)]
-    INV --> DB3[(stock_movements)]
-    NS --> DB4[(notification_queue)]
+    %% ===== IDEMPOTENCY =====
+    IDEMP -->|Already Done| DONE[↩️ Return Existing Result]:::neutral
+    IDEMP -->|New| IMPACT[📊 Calculate Impact]:::orchestrator
 
-    %% Completion
-    DB1 --> AUDIT[Write Audit Log]
+    %% ===== EXECUTION =====
+    IMPACT --> EXEC[⚙️ Execute Atomic Steps]:::execute
+
+    %% ===== DOMAIN SERVICES =====
+    EXEC -->|create_order| OS[📦 Order Service]:::service
+    EXEC -->|issue_invoice| IS[🧾 Invoice Service]:::service
+    EXEC -->|adjust_inventory| INV[🏷️ Inventory Service]:::service
+    EXEC -->|send_notification| NS[📨 Notification Service]:::service
+
+    %% ===== DATA STORES =====
+    OS --> DB1[(orders, order_items)]:::db
+    IS --> DB2[(invoices, invoice_items)]:::db
+    INV --> DB3[(stock_movements)]:::db
+    NS --> DB4[(notification_queue)]:::db
+
+    %% ===== AUDIT =====
+    DB1 --> AUDIT[🧾 Audit Log]:::audit
     DB2 --> AUDIT
     DB3 --> AUDIT
     DB4 --> AUDIT
 
-    AUDIT --> SUCCESS[Return Success]
+    AUDIT --> SUCCESS[✅ Success Response]:::success
 
-    %% Styling
-    style ORCH fill:#e3f2fd
-    style OS fill:#fff8e1
-    style IS fill:#fff8e1
-    style INV fill:#fff8e1
-    style NS fill:#fff8e1
-    style DB1 fill:#e8f5e9
-    style DB2 fill:#e8f5e9
-    style DB3 fill:#e8f5e9
-    style DB4 fill:#e8f5e9
-    style AUDIT fill:#ede7f6
+    %% ===== STYLES =====
+    classDef ui fill:#1e293b,color:#ffffff,stroke:#38bdf8,stroke-width:2px
+    classDef intent fill:#312e81,color:#ffffff,stroke:#818cf8,stroke-width:2px
+    classDef orchestrator fill:#0f172a,color:#ffffff,stroke:#22d3ee,stroke-width:2px
+    classDef execute fill:#020617,color:#ffffff,stroke:#22c55e,stroke-width:2px
+    classDef service fill:#052e16,color:#ecfeff,stroke:#4ade80,stroke-width:2px
+    classDef db fill:#022c22,color:#d1fae5,stroke:#34d399,stroke-width:2px
+    classDef audit fill:#3b0764,color:#f5d0fe,stroke:#c084fc,stroke-width:2px
+    classDef success fill:#14532d,color:#dcfce7,stroke:#22c55e,stroke-width:2px
+    classDef error fill:#450a0a,color:#fee2e2,stroke:#ef4444,stroke-width:2px
+    classDef neutral fill:#1f2937,color:#e5e7eb,stroke:#9ca3af,stroke-width:2px
+
 
 ```
 
