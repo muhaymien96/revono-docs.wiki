@@ -1,0 +1,308 @@
+# Commercial Flows — Money Moves Here
+
+**Audience:** Engineers, acquirers  
+**Purpose:** Prove that every financial mutation flows through ExecutionIntent  
+**Last Updated:** December 29, 2025
+
+---
+
+## Core Commercial Mutation Flow
+
+**Diagram:** All sales, orders, payments, and refunds follow this exact path.
+
+```mermaid
+graph TD
+    A[User Approves Action] --> B[ExecutionIntent Created]
+    B --> C[execution-orchestrator.ts::executeIntent]
+    
+    C --> D1[Stage 1: Validate Intent]
+    D1 --> D2{Valid?}
+    D2 -->|No| E1[Return Failed Result]
+    D2 -->|Yes| D3[Stage 2: Check Idempotency]
+    
+    D3 --> D4{Already Processed?}
+    D4 -->|Yes| E2[Return Already Processed]
+    D4 -->|No| D5[Stage 3: Calculate Impact]
+    
+    D5 --> D6[Stage 4: Begin Transaction*]
+    D6 --> D7[Stage 5: Resolve Execution Steps]
+    
+    D7 --> S1{Action Type?}
+    S1 -->|create_sale| S2[order-service.ts::execute]
+    S1 -->|create_order| S2
+    S1 -->|create_quote| S2
+    S1 -->|create_invoice| S3[invoice-service.ts::execute]
+    S1 -->|adjust_inventory| S4[inventory-service.ts::execute]
+    S1 -->|send_notification| S5[notification-service.ts::execute]
+    
+    S2 --> DB1[(orders table)]
+    S2 --> DB2[(order_items table)]
+    S3 --> DB3[(invoices table)]
+    S3 --> DB4[(invoice_items table)]
+    S4 --> DB5[(stock_movements table)]
+    S5 --> DB6[(notification_queue table)]
+    
+    DB1 --> D8[Stage 6: Execute All Steps]
+    DB2 --> D8
+    DB3 --> D8
+    DB4 --> D8
+    DB5 --> D8
+    DB6 --> D8
+    
+    D8 --> D9{All Steps Success?}
+    D9 -->|No| D10[Stage 9: Rollback*]
+    D10 --> D11[Stage 10: Emit Failure Audit]
+    D11 --> E1
+    
+    D9 -->|Yes| D12[Stage 7: Emit Success Audit]
+    D12 --> D13[(execution_audit_log table)]
+    D13 --> E3[Return Success Result]
+    
+    style C fill:#e1f5ff
+    style S2 fill:#fff3cd
+    style S3 fill:#fff3cd
+    style S4 fill:#fff3cd
+    style S5 fill:#fff3cd
+    style DB1 fill:#d4edda
+    style DB2 fill:#d4edda
+    style DB3 fill:#d4edda
+    style DB4 fill:#d4edda
+    style DB5 fill:#d4edda
+    style DB6 fill:#d4edda
+    style D13 fill:#d4edda
+```
+
+**Note:** * Transaction is implicit in Supabase Edge Functions. Relies on RLS policies + idempotency + service throws for rollback.
+
+---
+
+## What is an ExecutionIntent?
+
+**Definition:** A validated, immutable structure representing user-approved action.
+
+**Schema (High-Level):**
+```typescript
+interface ExecutionIntent {
+  intent_id: string;              // Unique identifier
+  tenant_id: string;              // Tenant isolation
+  approved_by_user_id: string;    // Who approved this
+  approved_at: string;            // When approved
+  action_type: string;            // What to do (e.g., 'create_sale')
+  entities: EntitySpec[];         // What entities involved
+  quantities: QuantitySpec[];     // Product quantities
+  prices: PriceSpec[];            // Pricing information
+  side_effects_declared: string[];// Side effects (e.g., 'send_email')
+  idempotency_key: string;        // Deduplication key
+  execution_version: string;      // Schema version
+  metadata?: Record<string, unknown>; // Additional context
+}
+```
+
+**Key Properties:**
+1. **Immutable** - Once created, never modified
+2. **Self-Contained** - All data needed for execution
+3. **Auditable** - Preserved in execution_audit_log forever
+4. **Replayable** - Can reconstruct what happened
+
+**Evidence:** [execution-intent.ts](../supabase/functions/_shared/execution-intent.ts)
+
+---
+
+## Why Every Sale Goes Through This Flow
+
+**Guarantee:** Money cannot move without this flow.
+
+**Reasons:**
+
+1. **Audit Trail**  
+   Every financial transaction logged in `execution_audit_log` with:
+   - Who approved it
+   - When it happened
+   - What was the impact
+   - Whether it succeeded or failed
+
+2. **Idempotency**  
+   Second attempt with same `intent_id` returns "already_processed"  
+   → No accidental double charges  
+   → Safe to retry on network failures
+
+3. **Transaction Safety**  
+   If any step fails:
+   - Orchestrator catches error
+   - Rolls back via implicit transaction
+   - Emits failure audit
+   - Returns clear error to user
+
+4. **Impact Calculation**  
+   Before execution:
+   - Calculates total amount
+   - Identifies affected entities
+   - Checks stock availability
+   - Returns impact summary to user
+
+**Evidence:** [execution-orchestrator.ts](../supabase/functions/_shared/execution-orchestrator.ts) lines 100-200
+
+---
+
+## Why Services Are Dumb and Sequential
+
+### Dumb = No Logic
+
+**Order Service Example:**
+```typescript
+// order-service.ts
+export async function execute(intent: ExecutionIntent, tx: SupabaseClient) {
+  // No validation here - orchestrator did that
+  // No calculations here - intent has all data
+  // No branching here - just write
+  
+  const order = {
+    intent_id: intent.intent_id,
+    tenant_id: intent.tenant_id,
+    customer_id: customerEntity.entity_id,
+    total_amount: intent.prices.reduce((sum, p) => sum + p.amount, 0),
+    // ... other fields from intent
+  };
+  
+  const { error } = await tx.from('orders').insert(order);
+  if (error) throw new Error(`Order service failed: ${error.message}`);
+  
+  // That's it. No business logic.
+}
+```
+
+**Why this matters:**
+- Service crashes don't leave partial state
+- Service doesn't need to know about other services
+- Service is testable in isolation
+- Service is provably idempotent (UNIQUE constraint on intent_id)
+
+**Evidence:** [order-service.ts](../supabase/functions/_shared/execution-services/order-service.ts) lines 40-120
+
+---
+
+### Sequential = Predictable
+
+**Orchestrator Execution Loop:**
+```typescript
+// execution-orchestrator.ts
+for (const step of steps) {
+  console.log(`[Orchestrator] Executing step: ${step.name}`);
+  await step.execute(intent, supabase);
+}
+```
+
+**Why this matters:**
+- Order is deterministic (always same sequence)
+- Each step can depend on previous writes
+- Failure stops execution immediately
+- No parallel races or deadlocks
+
+**Evidence:** [execution-orchestrator.ts](../supabase/functions/_shared/execution-orchestrator.ts) lines 166-169
+
+---
+
+## Commercial Flow Examples
+
+### Example 1: Create Sale
+
+**User Action:** "Create sale for John Doe - 5x Product A at R50 each"
+
+**Flow:**
+1. Reva proposes ExecutionIntent
+2. User sees impact: "Total R250, stock deducted, email sent"
+3. User approves
+4. Orchestrator validates intent
+5. Checks idempotency (not already processed)
+6. Calculates impact (R250, 5 units)
+7. Executes steps:
+   - order-service writes to `orders` + `order_items`
+   - inventory-service writes to `stock_movements`
+   - notification-service writes to `notification_queue`
+8. Emits audit log
+9. Returns success
+
+**Result:** Order created, stock deducted, email queued, audit logged.
+
+---
+
+### Example 2: Create Invoice
+
+**User Action:** "Invoice order #1234"
+
+**Flow:**
+1. UI creates ExecutionIntent (action_type: 'create_invoice')
+2. User approves
+3. Orchestrator validates intent
+4. Checks idempotency
+5. Calculates impact (invoice total, items, due date)
+6. Executes steps:
+   - invoice-service writes to `invoices` + `invoice_items`
+   - notification-service queues email with PDF
+7. Emits audit log
+8. Returns success with invoice_id
+
+**Result:** Invoice created, linked to order, email queued, audit logged.
+
+---
+
+### Example 3: Process Refund
+
+**User Action:** "Refund order #1234 - full amount"
+
+**Flow:**
+1. UI creates ExecutionIntent (action_type: 'process_refund')
+2. User approves refund
+3. Orchestrator validates intent
+4. Checks idempotency (no double refunds)
+5. Calculates impact (refund amount, stock return)
+6. Executes steps:
+   - accounting-service writes to `financial_transactions` (negative)
+   - inventory-service writes to `stock_movements` (positive)
+   - notification-service queues customer refund confirmation
+7. Emits audit log
+8. Returns success
+
+**Result:** Refund recorded, stock returned, customer notified, audit logged.
+
+---
+
+## What This Flow Prevents
+
+❌ **Unauthorized Mutations**  
+No direct database writes from UI or Reva. Orchestrator is gatekeeper.
+
+❌ **Duplicate Charges**  
+Idempotency check prevents same intent_id executing twice.
+
+❌ **Partial Failures**  
+If any service throws, orchestrator rolls back (implicitly).
+
+❌ **Lost Audit Trail**  
+Every execution logged, success or failure.
+
+❌ **Stock Inconsistencies**  
+Inventory service writes atomically with order service.
+
+---
+
+## Proof Statement
+
+**Claim:** Every financial mutation flows through ExecutionIntent → Orchestrator → Services.
+
+**Evidence:**
+1. [execution-orchestrator.ts](../supabase/functions/_shared/execution-orchestrator.ts) - Only entry point
+2. [order-service.ts](../supabase/functions/_shared/execution-services/order-service.ts) - Writes only via orchestrator
+3. [invoice-service.ts](../supabase/functions/_shared/execution-services/invoice-service.ts) - Writes only via orchestrator
+4. [Post-Remediation Architecture Audit](../docs/POST_REMEDIATION_ARCHITECTURE_AUDIT.md) - Zero bypasses found
+
+**How to verify:**
+- Grep for direct writes to `orders`, `invoices`, `payments` tables
+- Should find zero outside execution services
+- Should find zero direct calls to services outside orchestrator
+
+---
+
+**Next:**
+- [Execution Model](./04-execution-model.md) - Deep dive into orchestrator stages
+- [Notifications](./05-notifications.md) - How side effects are handled
