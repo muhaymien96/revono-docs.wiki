@@ -65,6 +65,7 @@ flowchart TB
     classDef error fill:#450a0a,color:#fee2e2,stroke:#ef4444,stroke-width:2px
     classDef neutral fill:#1f2937,color:#e5e7eb,stroke:#9ca3af,stroke-width:2px
 
+
 ```
 
 **Note:** All reva-reports* functions DELETED. Reports are UI-only, read-only queries. No AI-executed reports, no scheduled reports.
