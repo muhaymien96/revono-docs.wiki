@@ -11,51 +11,69 @@
 **Architecture:** All reports are UI-only, read-only database queries. No AI execution.
 
 ```mermaid
-graph TD
-    A[User Wants Report] --> B{How Requested?}
-    
-    B -->|Via UI Directly| UI1[Navigate to /reports]
-    B -->|Via Reva Chat| REVA1[Ask Reva: generate report]
-    
-    REVA1 --> REVA2[langchain-reva-tools.ts::generateReport]
-    REVA2 --> REVA3[Return Proposal type=proposal]
-    REVA3 --> REVA4[Reva Shows: View Reports Page, Export Data]
-    REVA4 --> UI1
-    
-    UI1 --> UI2[Reports.tsx Loads]
-    UI2 --> UI3[useReportsData Hook]
-    UI3 --> DB1[(Direct DB Queries)]
-    DB1 --> UI4[Render Charts/Tables]
-    
-    A --> C{Scheduled Report?}
-    C -->|Yes| SCHED1[ScheduleReportModal Opens]
-    SCHED1 --> SCHED2[Throw Error: Feature Removed]
-    SCHED2 --> E1[Show Error Message]
-    
-    A --> F{Forecast Request?}
-    F -->|Via Reva| FORE1[langchain-reva-tools.ts::generateForecast]
-    FORE1 --> FORE2[Return Proposal: Redirect to /reports?section=forecasts]
-    FORE2 --> FORE3[Forecasts.tsx Loads]
-    FORE3 --> FORE4[Query Disabled enabled=false]
-    FORE4 --> E2[Show: Feature Temporarily Unavailable]
-    
-    A --> G{n8n Workflow?}
-    G -->|Daily Digest| N8N1[n8n-workflows/3-daily-digest.json]
-    N8N1 --> N8N2[DEPRECATED Notice in Endpoints]
-    N8N2 --> E3[No Execution]
-    
-    style REVA2 fill:#fff3cd
-    style FORE1 fill:#fff3cd
-    style SCHED2 fill:#f8d7da
-    style FORE4 fill:#f8d7da
-    style N8N2 fill:#f8d7da
-    style UI3 fill:#d4edda
-    style DB1 fill:#d4edda
+flowchart TB
+    %% ===== ENTRY =====
+    USER[🧑 User Request]:::ui
+    ENTRY{📍 How Requested?}:::neutral
+
+    USER --> ENTRY
+
+    %% ===== UI DIRECT =====
+    ENTRY -->|UI Navigation| UIREP[📊 Navigate to Reports Page]:::ui
+
+    %% ===== REVA PATH =====
+    ENTRY -->|Via Reva Chat| REVA[🧠 Reva Reasoning Layer]:::orchestrator
+    REVA --> RPROP[📄 Build Report Proposal]:::intent
+    RPROP --> UIREP
+
+    %% ===== REPORTS UI =====
+    UIREP --> LOAD[📄 Reports Page Loads]:::ui
+    LOAD --> FETCH[📖 Read-Only Data Queries]:::service
+    FETCH --> DB[(🗄️ Aggregated Views)]:::db
+    DB --> RENDER[📈 Render Charts & Tables]:::success
+
+    %% ===== SCHEDULING (REMOVED) =====
+    USER --> SCHED{⏱️ Scheduled Report?}:::neutral
+    SCHED -->|Yes| ERR1[⛔ Scheduling Not Supported]:::error
+    SCHED -->|No| END1[↩️ Continue Manual Use]:::neutral
+
+    %% ===== FORECASTING (DISABLED EXECUTION) =====
+    USER --> FORE{📈 Forecast Request?}:::neutral
+    FORE -->|Via Reva| FPROP[📄 Build Forecast Proposal]:::intent
+    FPROP --> REDIR[➡️ Redirect to Forecasts Section]:::neutral
+    REDIR --> DISABLED[⚠️ Forecast Queries Disabled]:::error
+
+    %% ===== AUTOMATION / N8N (REMOVED) =====
+    USER --> AUTO{🤖 Automation Workflow?}:::neutral
+    AUTO -->|n8n / Digest| DEPR[🚫 Deprecated – No Execution]:::error
+
+    %% ===== RESPONSE FORMAT =====
+    RENDER --> FORMAT[🧾 Display Results]:::success
+    ERR1 --> FORMAT
+    DISABLED --> FORMAT
+    DEPR --> FORMAT
+
+    %% ===== REVONO STYLE SYSTEM =====
+    classDef ui fill:#1e293b,color:#ffffff,stroke:#38bdf8,stroke-width:2px
+    classDef intent fill:#312e81,color:#ffffff,stroke:#818cf8,stroke-width:2px
+    classDef orchestrator fill:#0f172a,color:#ffffff,stroke:#22d3ee,stroke-width:2px
+    classDef execute fill:#020617,color:#ffffff,stroke:#22c55e,stroke-width:2px
+    classDef service fill:#052e16,color:#ecfeff,stroke:#4ade80,stroke-width:2px
+    classDef db fill:#022c22,color:#d1fae5,stroke:#34d399,stroke-width:2px
+    classDef audit fill:#3b0764,color:#f5d0fe,stroke:#c084fc,stroke-width:2px
+    classDef success fill:#14532d,color:#dcfce7,stroke:#22c55e,stroke-width:2px
+    classDef error fill:#450a0a,color:#fee2e2,stroke:#ef4444,stroke-width:2px
+    classDef neutral fill:#1f2937,color:#e5e7eb,stroke:#9ca3af,stroke-width:2px
+
 ```
 
 **Note:** All reva-reports* functions DELETED. Reports are UI-only, read-only queries. No AI-executed reports, no scheduled reports.
 
 **Evidence:** [langchain-reva-tools.ts](../supabase/functions/_shared/langchain-reva-tools.ts), [Forecasts.tsx](../src/pages/Forecasts.tsx) line 83
+
+**Reports are human-driven and read-only.**
+**Forecasts are advisory only.**
+**Scheduling and automation are intentionally not supported.**
 
 ---
 
