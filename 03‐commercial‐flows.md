@@ -11,65 +11,53 @@
 **Diagram:** All sales, orders, payments, and refunds follow this exact path.
 
 ```mermaid
-graph TD
-    A[User Approves Action] --> B[ExecutionIntent Created]
-    B --> C[execution-orchestrator.ts::executeIntent]
-    
-    C --> D1[Stage 1: Validate Intent]
-    D1 --> D2{Valid?}
-    D2 -->|No| E1[Return Failed Result]
-    D2 -->|Yes| D3[Stage 2: Check Idempotency]
-    
-    D3 --> D4{Already Processed?}
-    D4 -->|Yes| E2[Return Already Processed]
-    D4 -->|No| D5[Stage 3: Calculate Impact]
-    
-    D5 --> D6[Stage 4: Begin Transaction*]
-    D6 --> D7[Stage 5: Resolve Execution Steps]
-    
-    D7 --> S1{Action Type?}
-    S1 -->|create_sale| S2[order-service.ts::execute]
-    S1 -->|create_order| S2
-    S1 -->|create_quote| S2
-    S1 -->|create_invoice| S3[invoice-service.ts::execute]
-    S1 -->|adjust_inventory| S4[inventory-service.ts::execute]
-    S1 -->|send_notification| S5[notification-service.ts::execute]
-    
-    S2 --> DB1[(orders table)]
-    S2 --> DB2[(order_items table)]
-    S3 --> DB3[(invoices table)]
-    S3 --> DB4[(invoice_items table)]
-    S4 --> DB5[(stock_movements table)]
-    S5 --> DB6[(notification_queue table)]
-    
-    DB1 --> D8[Stage 6: Execute All Steps]
-    DB2 --> D8
-    DB3 --> D8
-    DB4 --> D8
-    DB5 --> D8
-    DB6 --> D8
-    
-    D8 --> D9{All Steps Success?}
-    D9 -->|No| D10[Stage 9: Rollback*]
-    D10 --> D11[Stage 10: Emit Failure Audit]
-    D11 --> E1
-    
-    D9 -->|Yes| D12[Stage 7: Emit Success Audit]
-    D12 --> D13[(execution_audit_log table)]
-    D13 --> E3[Return Success Result]
-    
-    style C fill:#e1f5ff
-    style S2 fill:#fff3cd
-    style S3 fill:#fff3cd
-    style S4 fill:#fff3cd
-    style S5 fill:#fff3cd
-    style DB1 fill:#d4edda
-    style DB2 fill:#d4edda
-    style DB3 fill:#d4edda
-    style DB4 fill:#d4edda
-    style DB5 fill:#d4edda
-    style DB6 fill:#d4edda
-    style D13 fill:#d4edda
+flowchart TB
+    %% Entry
+    U[User / UI Approval] --> EI[ExecutionIntent Created]
+
+    %% Orchestration
+    EI --> ORCH[Execution Orchestrator]
+    ORCH --> VAL[Validate Intent]
+    VAL -->|Invalid| FAIL[Reject + Audit Failure]
+    VAL -->|Valid| IDEMP[Idempotency Check]
+
+    IDEMP -->|Already Done| DONE1[Return Existing Result]
+    IDEMP -->|New| IMPACT[Calculate Impact]
+
+    %% Execution
+    IMPACT --> EXEC[Execute Atomic Steps]
+
+    EXEC -->|create_order| OS[Order Service]
+    EXEC -->|issue_invoice| IS[Invoice Service]
+    EXEC -->|adjust_inventory| INV[Inventory Service]
+    EXEC -->|send_notification| NS[Notification Service]
+
+    %% Persistence
+    OS --> DB1[(orders, order_items)]
+    IS --> DB2[(invoices, invoice_items)]
+    INV --> DB3[(stock_movements)]
+    NS --> DB4[(notification_queue)]
+
+    %% Completion
+    DB1 --> AUDIT[Write Audit Log]
+    DB2 --> AUDIT
+    DB3 --> AUDIT
+    DB4 --> AUDIT
+
+    AUDIT --> SUCCESS[Return Success]
+
+    %% Styling
+    style ORCH fill:#e3f2fd
+    style OS fill:#fff8e1
+    style IS fill:#fff8e1
+    style INV fill:#fff8e1
+    style NS fill:#fff8e1
+    style DB1 fill:#e8f5e9
+    style DB2 fill:#e8f5e9
+    style DB3 fill:#e8f5e9
+    style DB4 fill:#e8f5e9
+    style AUDIT fill:#ede7f6
+
 ```
 
 **Note:** * Transaction is implicit in Supabase Edge Functions. Relies on RLS policies + idempotency + service throws for rollback.
