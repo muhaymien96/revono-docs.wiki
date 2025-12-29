@@ -11,58 +11,70 @@
 **Containment Guarantee:** Reva proposes, humans decide, system executes. No exceptions.
 
 ```mermaid
-graph TD
-    A[User Message to Reva] --> B[Reva Brain: Analyze Intent]
-    B --> C{Intent Classification}
-    
-    C -->|Query| Q1[langchain-reva-tools.ts::query_business_data]
-    C -->|Action| Q2[langchain-reva-tools.ts::propose_action]
-    C -->|Report| Q3[langchain-reva-tools.ts::generate_report]
-    C -->|Forecast| Q4[langchain-reva-tools.ts::generate_forecast]
-    C -->|SQL| Q5[langchain-reva-tools.ts::sql_analysis]
-    
-    Q1 --> DB1[(Direct DB Reads)]
-    DB1 --> R1[Return: Data Result]
-    
-    Q2 --> P1[Build Proposal with ExecutionIntent]
-    P1 --> R2[Return: Proposal for User Approval]
-    
-    Q3 --> P2[Build Proposal: View Reports Page]
-    P2 --> R3[Return: Proposal type=proposal]
-    
-    Q4 --> P3[Build Proposal: Redirect to /reports?section=forecasts]
-    P3 --> R4[Return: Proposal type=proposal]
-    
-    Q5 --> E1[Throw Error: Not Supported]
-    E1 --> R5[Return: Error Result]
-    
-    R1 --> REVA1[Reva Formats Response]
-    R2 --> REVA2[Reva Shows Approval UI]
-    R3 --> REVA1
-    R4 --> REVA1
-    R5 --> REVA1
-    
-    REVA2 --> USER1{User Approves?}
-    USER1 -->|No| END1[End: No Action]
-    USER1 -->|Yes| EXEC1[Call reva-execute]
-    
-    EXEC1 --> EXEC2[Validate Intent Coverage]
-    EXEC2 --> EXEC3{In Allowlist?}
-    EXEC3 -->|No| EXEC4[Log Rejection, Return Error]
-    EXEC3 -->|Yes| EXEC5[Execute Action]
-    
-    EXEC5 --> ORCH1[execution-orchestrator.ts::executeIntent]
-    ORCH1 --> END2[End: Action Executed]
-    
-    style Q1 fill:#e1f5ff
-    style Q2 fill:#e1f5ff
-    style Q3 fill:#fff3cd
-    style Q4 fill:#fff3cd
-    style Q5 fill:#f8d7da
-    style P1 fill:#d4edda
-    style P2 fill:#d4edda
-    style P3 fill:#d4edda
-    style ORCH1 fill:#e1f5ff
+flowchart TB
+    %% ===== ENTRY =====
+    USER[🧑 User Message]:::ui
+    REVA[🧠 Reva Reasoning Layer]:::orchestrator
+
+    USER --> REVA
+
+    %% ===== INTENT ANALYSIS =====
+    ANALYZE[🔍 Analyze Intent]:::execute
+    CLASSIFY{🗂️ Intent Type}:::neutral
+
+    REVA --> ANALYZE --> CLASSIFY
+
+    %% ===== QUERY PATH =====
+    CLASSIFY -->|Query| QUERY[📖 Read-Only Data Query]:::service
+    QUERY --> DB[(🗄️ Database Views)]:::db
+    DB --> RESP1[✅ Data Explanation Returned]:::success
+
+    %% ===== ACTION PATH =====
+    CLASSIFY -->|Action| PROPOSE[📄 Build Action Proposal]:::intent
+    PROPOSE --> UIREVIEW[👀 Show Proposal to User]:::ui
+
+    UIREVIEW -->|Reject| END1[🛑 No Action Taken]:::neutral
+    UIREVIEW -->|Approve| EI[📄 ExecutionIntent Created]:::intent
+    EI --> EXECUTE[🧠 Call Execution Orchestrator]:::orchestrator
+
+    %% ===== EXECUTION SAFETY =====
+    EXECUTE --> VALIDATE[🔐 Validate Intent Allowlist]:::execute
+    VALIDATE -->|Not Allowed| ERR1[⛔ Reject + Audit]:::error
+    VALIDATE -->|Allowed| ORCH[⚙️ execution-orchestrator.executeIntent]:::orchestrator
+
+    ORCH --> RESP2[✅ Action Executed]:::success
+
+    %% ===== REPORTING PATH =====
+    CLASSIFY -->|Report| RPROP[📊 Build Report Proposal]:::intent
+    RPROP --> RESP3[➡️ Redirect to Reports UI]:::neutral
+
+    %% ===== FORECAST PATH =====
+    CLASSIFY -->|Forecast| FPROP[📈 Build Forecast Proposal]:::intent
+    FPROP --> RESP4[➡️ Redirect to Forecast Section]:::neutral
+
+    %% ===== SQL PATH =====
+    CLASSIFY -->|SQL| ERR2[⛔ SQL Execution Not Supported]:::error
+
+    %% ===== RESPONSE FORMAT =====
+    RESP1 --> FORMAT[🧾 Reva Formats Response]:::orchestrator
+    RESP3 --> FORMAT
+    RESP4 --> FORMAT
+    ERR2 --> FORMAT
+    ERR1 --> FORMAT
+    RESP2 --> FORMAT
+
+    %% ===== REVONO STYLE SYSTEM =====
+    classDef ui fill:#1e293b,color:#ffffff,stroke:#38bdf8,stroke-width:2px
+    classDef intent fill:#312e81,color:#ffffff,stroke:#818cf8,stroke-width:2px
+    classDef orchestrator fill:#0f172a,color:#ffffff,stroke:#22d3ee,stroke-width:2px
+    classDef execute fill:#020617,color:#ffffff,stroke:#22c55e,stroke-width:2px
+    classDef service fill:#052e16,color:#ecfeff,stroke:#4ade80,stroke-width:2px
+    classDef db fill:#022c22,color:#d1fae5,stroke:#34d399,stroke-width:2px
+    classDef audit fill:#3b0764,color:#f5d0fe,stroke:#c084fc,stroke-width:2px
+    classDef success fill:#14532d,color:#dcfce7,stroke:#22c55e,stroke-width:2px
+    classDef error fill:#450a0a,color:#fee2e2,stroke:#ef4444,stroke-width:2px
+    classDef neutral fill:#1f2937,color:#e5e7eb,stroke:#9ca3af,stroke-width:2px
+
 ```
 
 **Note:** Reva NEVER connects to mutation functions directly. All reports/forecasts/SQL return proposals only. User approval required for all mutations.
