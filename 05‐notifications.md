@@ -11,53 +11,47 @@
 **Single Path Guarantee:** All emails, push notifications, SMS, and webhooks flow through this architecture. No exceptions.
 
 ```mermaid
-graph TD
-    A[Any Service Needs to Send Notification] --> B[Insert into notification_queue]
-    B --> DB1[(notification_queue table)]
-    
-    DB1 --> C1[Cron Trigger: Every 1 Minute]
-    C1 --> C2[process-notification-queue worker]
-    
-    C2 --> D1[Fetch Pending Notifications limit 100]
-    D1 --> DB1
-    DB1 --> D2{Any Pending?}
-    D2 -->|No| E1[Return: No Notifications]
-    
-    D2 -->|Yes| D3[Process Each Independently]
-    D3 --> D4{Channel?}
-    
-    D4 -->|email| S1[sendEmailNotification]
-    D4 -->|push| S2[sendPushNotification]
-    D4 -->|webhook| S3[sendWebhookNotification]
-    
-    S1 --> EXT1[Resend API]
-    S2 --> EXT2[Push Provider Placeholder]
-    S3 --> EXT3[Webhook POST]
-    
-    EXT1 --> R1{Success?}
-    EXT2 --> R2{Success?}
-    EXT3 --> R3{Success?}
-    
-    R1 -->|Yes| U1[Update: status=sent, sent_at=now]
-    R1 -->|No| U2[Update: status=failed, error=message]
-    R2 -->|Yes| U1
-    R2 -->|No| U2
-    R3 -->|Yes| U1
-    R3 -->|No| U2
-    
-    U1 --> DB1
-    U2 --> DB1
-    
-    DB1 --> E2[Return: Sent/Failed Counts]
-    
-    style C2 fill:#e1f5ff
-    style S1 fill:#fff3cd
-    style S2 fill:#fff3cd
-    style S3 fill:#fff3cd
-    style DB1 fill:#d4edda
-    style EXT1 fill:#f8d7da
-    style EXT2 fill:#f8d7da
-    style EXT3 fill:#f8d7da
+flowchart TB
+    ANY[📣 Any App / Service]:::service
+    INSERT[📝 Insert Notification Record]:::service
+
+    ANY --> INSERT
+    INSERT --> NQ[(notification_queue)]:::db
+
+    CRON[⏱️ Scheduled Worker]:::orchestrator
+    CRON --> WORKER[⚙️ process-notification-queue]:::orchestrator
+
+    WORKER --> FETCH[📥 Fetch Pending Notifications]:::execute
+    FETCH -->|None| END[😴 No Work]:::neutral
+    FETCH --> PROC[🔄 Process Notification]:::execute
+
+    PROC --> CH{📡 Channel}:::neutral
+    CH -->|Email| EMAIL[✉️ Email Provider]:::service
+    CH -->|Push| PUSH[📲 Push Provider]:::service
+    CH -->|Webhook| WEB[🌐 Webhook Call]:::service
+
+    EMAIL --> RES{✅ Success?}:::neutral
+    PUSH --> RES
+    WEB --> RES
+
+    RES -->|Yes| OK[✔️ Mark Sent]:::success
+    RES -->|No| FAIL[⚠️ Mark Failed]:::error
+
+    OK --> NQ
+    FAIL --> NQ
+
+    %% Styles
+    classDef ui fill:#1e293b,color:#ffffff,stroke:#38bdf8,stroke-width:2px
+    classDef intent fill:#312e81,color:#ffffff,stroke:#818cf8,stroke-width:2px
+    classDef orchestrator fill:#0f172a,color:#ffffff,stroke:#22d3ee,stroke-width:2px
+    classDef execute fill:#020617,color:#ffffff,stroke:#22c55e,stroke-width:2px
+    classDef service fill:#052e16,color:#ecfeff,stroke:#4ade80,stroke-width:2px
+    classDef db fill:#022c22,color:#d1fae5,stroke:#34d399,stroke-width:2px
+    classDef audit fill:#3b0764,color:#f5d0fe,stroke:#c084fc,stroke-width:2px
+    classDef success fill:#14532d,color:#dcfce7,stroke:#22c55e,stroke-width:2px
+    classDef error fill:#450a0a,color:#fee2e2,stroke:#ef4444,stroke-width:2px
+    classDef neutral fill:#1f2937,color:#e5e7eb,stroke:#9ca3af,stroke-width:2px
+
 ```
 
 **Note:** All send-* functions DELETED. Single delivery path enforced. Dumb worker, no business logic.
