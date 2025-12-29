@@ -12,31 +12,50 @@
 
 ```mermaid
 flowchart TB
-    U[🧑 User / UI]:::ui
-    API[📄 create-sale-with-payment-link]:::orchestrator
+    %% ===== ENTRY =====
+    U[🧑 User / UI Approval]:::ui
+    EI[📄 ExecutionIntent Created]:::intent
 
-    U --> API
+    U --> EI
 
-    API --> AUTH[🔐 Validate Request]:::orchestrator
-    AUTH -->|❌ Invalid| ERR[⛔ Reject Request]:::error
-    AUTH -->|✅ Valid| ORDER[📦 Create Order + Items]:::service
+    %% ===== ORCHESTRATION =====
+    ORCH[🧠 Execution Orchestrator]:::orchestrator
+    VAL[🔍 Validate Intent]:::orchestrator
 
-    ORDER --> FIFO[📊 FIFO Batch Allocation]:::execute
-    FIFO --> DB1[(orders, order_items)]:::db
+    EI --> ORCH --> VAL
 
-    DB1 --> MODE{💰 Cash Sale?}:::neutral
+    %% ===== VALIDATION BRANCH =====
+    VAL -->|❌ Invalid| FAIL[⛔ Reject & Audit Failure]:::error
+    VAL -->|✅ Valid| IDEMP[♻️ Idempotency Check]:::orchestrator
 
-    MODE -->|Yes| CASH[💵 Create Completed Payment]:::service
-    CASH --> FIN[📒 Financial Transaction]:::service
-    FIN --> SUCCESS[✅ Sale Completed]:::success
+    %% ===== IDEMPOTENCY =====
+    IDEMP -->|Already Done| DONE[↩️ Return Existing Result]:::neutral
+    IDEMP -->|New| IMPACT[📊 Calculate Impact]:::orchestrator
 
-    MODE -->|No| CHECKOUT[🔗 Create Checkout Session]:::service
-    CHECKOUT --> LINK[🌐 Payment URL Generated]:::neutral
-    LINK --> QUEUE[📨 Enqueue Notification]:::service
-    QUEUE --> DB2[(notification_queue)]:::db
-    DB2 --> SUCCESS
+    %% ===== EXECUTION =====
+    IMPACT --> EXEC[⚙️ Execute Atomic Steps]:::execute
 
-    %% Styles
+    %% ===== DOMAIN SERVICES =====
+    EXEC -->|create_order| OS[📦 Order Service]:::service
+    EXEC -->|issue_invoice| IS[🧾 Invoice Service]:::service
+    EXEC -->|adjust_inventory| INV[🏷️ Inventory Service]:::service
+    EXEC -->|send_notification| NS[📨 Notification Service]:::service
+
+    %% ===== DATA STORES =====
+    OS --> DB1[(orders, order_items)]:::db
+    IS --> DB2[(invoices, invoice_items)]:::db
+    INV --> DB3[(stock_movements)]:::db
+    NS --> DB4[(notification_queue)]:::db
+
+    %% ===== AUDIT =====
+    DB1 --> AUDIT[🧾 Audit Log]:::audit
+    DB2 --> AUDIT
+    DB3 --> AUDIT
+    DB4 --> AUDIT
+
+    AUDIT --> SUCCESS[✅ Success Response]:::success
+
+    %% ===== STYLES =====
     classDef ui fill:#1e293b,color:#ffffff,stroke:#38bdf8,stroke-width:2px
     classDef intent fill:#312e81,color:#ffffff,stroke:#818cf8,stroke-width:2px
     classDef orchestrator fill:#0f172a,color:#ffffff,stroke:#22d3ee,stroke-width:2px
@@ -47,6 +66,7 @@ flowchart TB
     classDef success fill:#14532d,color:#dcfce7,stroke:#22c55e,stroke-width:2px
     classDef error fill:#450a0a,color:#fee2e2,stroke:#ef4444,stroke-width:2px
     classDef neutral fill:#1f2937,color:#e5e7eb,stroke:#9ca3af,stroke-width:2px
+
 
 ```
 
